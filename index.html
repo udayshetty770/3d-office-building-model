@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>3D Office Building Model</title>
+<style>
+:root{--bg:#d8e6f2;--ink:#fff;--chip:rgba(25,30,36,.72);box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10151b}}
+:root[data-theme="dark"]{--bg:#10151b}
+html,body{height:100%;margin:0;background:var(--bg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+canvas{display:block;width:100%;height:100%}
+.ui{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.chip,button{background:var(--chip);color:var(--ink);border:0;border-radius:999px;padding:8px 14px;font-size:13px}
+button{cursor:pointer}
+</style></head><body>
+<div class="ui"><span class="chip">Drag to orbit · scroll or pinch to zoom</span>
+<button id="rot">Auto-rotate: on</button><button id="v1">Front</button><button id="v2">Corner</button><button id="v3">Side</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+const W=20,L=34,H=9.6;
+const ren=new THREE.WebGLRenderer({antialias:true});
+ren.shadowMap.enabled=true;ren.setPixelRatio(Math.min(devicePixelRatio,2));
+ren.outputEncoding=THREE.sRGBEncoding;ren.toneMapping=THREE.ACESFilmicToneMapping;ren.toneMappingExposure=.95;
+document.body.prepend(ren.domElement);
+const scene=new THREE.Scene();
+// sky gradient used as background and as reflection environment
+const cv=document.createElement('canvas');cv.width=16;cv.height=256;const cx=cv.getContext('2d');
+const gd=cx.createLinearGradient(0,0,0,256);gd.addColorStop(0,'#2f78d0');gd.addColorStop(.45,'#9cc6ee');gd.addColorStop(.5,'#dbe8f3');gd.addColorStop(1,'#dbe8f3');
+cx.fillStyle=gd;cx.fillRect(0,0,16,256);
+const sky=new THREE.CanvasTexture(cv);sky.mapping=THREE.EquirectangularReflectionMapping;sky.encoding=THREE.sRGBEncoding;
+scene.background=sky;scene.environment=new THREE.PMREMGenerator(ren).fromEquirectangular(sky).texture;
+scene.fog=new THREE.Fog(0xdbe8f3,100,280);
+const cam=new THREE.PerspectiveCamera(38,1,.1,600);
+const ctl=new THREE.OrbitControls(cam,ren.domElement);
+ctl.target.set(0,4.5,4);ctl.enableDamping=true;ctl.autoRotate=true;ctl.autoRotateSpeed=.5;ctl.maxPolarAngle=Math.PI/2-.02;ctl.minDistance=15;ctl.maxDistance=160;
+function view(p){cam.position.set(...p);ctl.update()}
+view([48,16,56]);
+scene.add(new THREE.HemisphereLight(0xcfe3ff,0x6d8a5a,.5));
+const sun=new THREE.DirectionalLight(0xffe8c8,1.6);sun.position.set(40,45,50);sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-55,right:55,top:55,bottom:-55,near:1,far:180});scene.add(sun);
+const M=(c,r=.8,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
+const white=M(0xf3f2ef,.9),dark=M(0x3b3d41,.7,.1),corten=M(0xb2661f,.55,.3),concrete=M(0xb8b5af,.95),hedge=M(0x3f7a33,1);
+corten.emissive=new THREE.Color(0x2a1405);
+const glass=new THREE.MeshStandardMaterial({color:0x37505f,roughness:.05,metalness:.9,transparent:true,opacity:.88});
+const lobby=glass.clone();lobby.color=new THREE.Color(0x8b8f90);lobby.emissive=new THREE.Color(0x8a6a3a);
+const lamp=new THREE.MeshBasicMaterial({color:0xfff0c4});
+const B=new THREE.Group();B.position.y=.7;scene.add(B);
+function box(w,h,d,mat,x,y,z,p=B){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;p.add(m);return m}
+// ground
+const lawn=new THREE.Mesh(new THREE.PlaneGeometry(600,600),M(0x78a05f,1));lawn.rotation.x=-Math.PI/2;lawn.position.y=-.03;lawn.receiveShadow=true;scene.add(lawn);
+const asph=new THREE.Mesh(new THREE.PlaneGeometry(130,110),M(0x4a4d52,.95));asph.rotation.x=-Math.PI/2;asph.position.set(0,0,10);asph.receiveShadow=true;scene.add(asph);
+for(let i=-10;i<=10;i++)box(3,.02,.25,M(0xe0b92b),i*6,.03,50,scene);
+// structure
+box(W+1,.7,L+1,concrete,0,-.35,0);
+box(W,H,L,white,0,H/2,0);
+[[1,1],[1,-1],[-1,1],[-1,-1]].forEach(([a,b])=>box(1.5,H,1.5,dark,a*9.3,H/2,b*16.25));
+box(W+.1,.8,L+.1,dark,0,H-.4,0);
+const roof=new THREE.Mesh(new THREE.BoxGeometry(W+3.4,.4,L+3.4),[dark,dark,dark,corten,dark,dark]);
+roof.position.y=H+.2;roof.castShadow=roof.receiveShadow=true;B.add(roof);
+function spot(x,y,z){const m=new THREE.Mesh(new THREE.CircleGeometry(.14,12),lamp);m.rotation.x=Math.PI/2;m.position.set(x,y,z);B.add(m)}
+for(let i=-3;i<=3;i++){spot(i*3,H-.02,L/2+.9);spot(i*3,H-.02,-L/2-.9)}
+for(let i=-5;i<=5;i++){spot(W/2+.9,H-.02,i*3);spot(-W/2-.9,H-.02,i*3)}
+// facades (local: x along face, y up, z outward)
+function win(g,x,y,w,h,m=glass){
+  box(w+.2,h+.2,.3,dark,x,y,.02,g);box(w,h,.06,m,x,y,.2,g);
+  const n=Math.max(1,Math.round(w/1.4));
+  for(let k=0;k<=n;k++)box(.06,h,.1,dark,x-w/2+w*k/n,y,.25,g);
+  box(w,.05,.1,dark,x,y+h*.2,.25,g);
+}
+const RY=i=>1.2+i*2.1;
+function slot(g,x){
+  box(.8,H,.5,corten,x-1.1,H/2,.25,g);box(.8,H,.5,corten,x+1.1,H/2,.25,g);
+  box(1.4,H-1,.12,glass,x,H/2,.1,g);
+  for(let k=0;k<5;k++)box(1.4,.06,.1,dark,x,1.2+k*1.9,.17,g);
+  box(.06,H-1,.1,dark,x,H/2,.17,g);
+}
+function longFace(g){
+  for(let i=0;i<4;i++){
+    win(g,-13.9,RY(i),2.2,.9);
+    win(g,-2.7,RY(i),14,.9);
+    win(g,11.6,RY(i),5.6,.9);
+  }
+  slot(g,-11.2);slot(g,5.9);
+  box(1.2,H,.3,dark,7.6,H/2,.15,g);
+}
+function shortFace(g,door){
+  [-1,1].forEach(s=>{for(let i=0;i<4;i++)win(g,s*6.4,RY(i),4,.9)});
+  if(!door)return;
+  win(g,0,1.95,6.2,3.8,lobby);
+  win(g,0,5.75,6.2,1.7,glass);
+  box(6.2,2.5,.3,corten,0,7.95,.15,g);
+  const sl=box(6.2,.12,1.4,corten,0,6.75,.6,g);sl.rotation.x=.25;
+  [-1,1].forEach(s=>box(1.3,H,.9,corten,s*3.75,H/2,.45,g));
+  [-1,1].forEach(s=>box(1.5,5,1.5,dark,s*5.55,2.5,4.25,g));
+  box(12.6,1.1,5,dark,0,4.45,2.5,g);
+  box(10.2,.04,4.8,corten,0,3.88,2.4,g);
+  for(let i=-3;i<=3;i++)for(let k=0;k<3;k++){const m=new THREE.Mesh(new THREE.CircleGeometry(.12,12),lamp);m.rotation.x=Math.PI/2;m.position.set(i*1.4,3.85,.8+k*1.6);g.add(m)}
+}
+function face(px,pz,ry,fn,a){const g=new THREE.Group();g.position.set(px,0,pz);g.rotation.y=ry;B.add(g);fn(g,a)}
+face(0,L/2,0,shortFace,true);face(0,-L/2,Math.PI,shortFace,false);
+face(-W/2,0,-Math.PI/2,longFace);face(W/2,0,Math.PI/2,longFace);
+// entrance slab, steps, planters, hedges, bollards
+box(12.6,.7,5.4,concrete,0,-.35,L/2+2.7);
+[.5,.3,.1].forEach((h,k)=>box(9,h,.45,concrete,0,h/2-.7,L/2+5.6+.45*k,B));
+[-1,1].forEach(s=>{
+  box(8,.5,3.4,concrete,s*11.2,-.45,L/2+2,B);box(7.6,.55,3,hedge,s*11.2,.07,L/2+2);
+  for(let i=0;i<3;i++){const sp=new THREE.Mesh(new THREE.SphereGeometry(.55,12,10),hedge);sp.position.set(s*(8.6+i*2.6),.55,L/2+1.6);sp.castShadow=true;B.add(sp)}
+  box(1.6,.6,L-6,hedge,s*11.4,-.1,0);
+});
+function bollard(x,z){const m=new THREE.Mesh(new THREE.CylinderGeometry(.09,.09,.9,8),dark);m.position.set(x,-.25,z);B.add(m);
+  const l=new THREE.Mesh(new THREE.SphereGeometry(.13,8,8),lamp);l.position.set(x,.25,z);B.add(l)}
+for(let i=-4;i<=4;i++){bollard(12.6,i*3.6);bollard(-12.6,i*3.6)}
+[-1,1].forEach(s=>{[0,1,2,3].forEach(k=>bollard(s*(7+k*2.6),L/2+3.9))});
+// trees
+function tree(x,z,s){
+  const g=new THREE.Group();g.position.set(x,0,z);g.scale.setScalar(s);
+  const t=new THREE.Mesh(new THREE.CylinderGeometry(.25,.4,4,8),M(0x5a4030));t.position.y=2;t.castShadow=true;g.add(t);
+  for(let i=0;i<6;i++){const f=new THREE.Mesh(new THREE.IcosahedronGeometry(2+Math.random()*1.2,1),M([0x3e7d32,0x4c8c3a,0x356e2c][i%3],1));
+    f.position.set((Math.random()-.5)*3.2,5+Math.random()*2.5,(Math.random()-.5)*3.2);f.castShadow=true;g.add(f)}
+  scene.add(g);
+}
+[[-26,30,1.2],[-34,12,1.3],[-30,-8,1.1],[-24,-34,1.3],[24,-38,1.2],[32,-12,1.2],[-18,46,1],[40,18,1.1],[0,-45,1.3],[-40,40,1.2],[14,-30,1]].forEach(a=>tree(...a));
+// cars
+function car(x,z,col,ry){
+  const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=ry;
+  box(1.9,.7,4.5,M(col,.35,.6),0,.75,0,g);box(1.6,.6,2.5,glass,0,1.35,-.2,g);
+  [[-.9,1.4],[.9,1.4],[-.9,-1.4],[.9,-1.4]].forEach(([a,b])=>{const w=new THREE.Mesh(new THREE.CylinderGeometry(.38,.38,.25,14),dark);w.rotation.z=Math.PI/2;w.position.set(a,.38,b);g.add(w)});
+  scene.add(g);
+}
+car(25,L/2+5,0x44484e,.15);car(29,L/2+4,0xc3c7cc,.1);car(25,L/2-8,0x2f3a4a,Math.PI);
+// ui
+const rot=document.getElementById('rot');
+rot.onclick=()=>{ctl.autoRotate=!ctl.autoRotate;rot.textContent='Auto-rotate: '+(ctl.autoRotate?'on':'off')};
+const stop=()=>{ctl.autoRotate=false;rot.textContent='Auto-rotate: off'};
+v1.onclick=()=>{stop();view([0,7,70])};v2.onclick=()=>{stop();view([48,16,56])};v3.onclick=()=>{stop();view([-70,10,16])};
+function rs(){const w=innerWidth,h=innerHeight;ren.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix()}
+addEventListener('resize',rs);rs();
+(function loop(){requestAnimationFrame(loop);ctl.update();ren.render(scene,cam)})();
+</script></body></html>
